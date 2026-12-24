@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Qwen4 on the n300</title>
+<meta name="claude:search" content="Illustrated explainer of the Tenstorrent n300 accelerator card and how the Qwen4-35B-A3B language model runs on it. The reader steps through one layer and sees which of the 64 cores on each chip do what, then reads about cores, tiles, memory, the split over two chips and measured speeds. White, black and red, in the style of a Swiss timetable.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..112,400..800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#000,#f4f4f4);--red:light-dark(#e4002b,#ff4059);--grey:light-dark(#5e5e5e,#a8a8a8);--soft:light-dark(#ececec,#262626);--mid:light-dark(#b9b9b9,#5a5a5a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.55 Archivo,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+main,header>div,footer{max-width:1240px;margin:auto;padding-inline:max(5vw,16px)}
+h1,h2,h3,.n{font-weight:800;font-stretch:112%;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,52px)}h2{font-size:clamp(24px,3vw,34px)}h3{font-size:18px;line-height:1.25}
+p{margin:12px 0 0;max-width:68ch}a{color:inherit;text-decoration-color:var(--red);text-underline-offset:3px}
+header{padding-top:clamp(20px,3vw,40px);border-top:14px solid var(--ink)}
+nav{display:flex;gap:22px;padding:14px 0;margin-top:18px;border-top:2px solid var(--ink);white-space:nowrap}
+.scroll,pre{overflow-x:auto}.scroll a{flex:none}
+section{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,9fr);gap:8px 32px;border-top:6px solid var(--ink);padding:18px 0 clamp(36px,5vw,64px)}
+section>.n{font-size:clamp(48px,8vw,96px);letter-spacing:-.03em;line-height:.9}section>.n small{display:block;font-size:15px;font-weight:400;font-stretch:100%;letter-spacing:0;line-height:1.35;color:var(--grey);margin-top:10px;max-width:22ch}
+@media(max-width:820px){section{grid-template-columns:minmax(0,1fr)}section>.n small{max-width:none}}
+.stage{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:18px 36px;margin:22px 0 clamp(36px,5vw,64px);align-items:start}
+@media(max-width:820px){.stage{grid-template-columns:minmax(0,1fr)}}
+.board{display:grid;grid-template-columns:minmax(0,1fr) 34px minmax(0,1fr);background:var(--ink);color:var(--bg);padding:clamp(10px,1.6vw,20px)}
+.chip h3{font-size:15px;margin-bottom:8px}.cores{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:clamp(2px,.35vw,4px)}
+.cores i{aspect-ratio:1;background:light-dark(#3a3a3a,#cfcfcf);transition:background .25s}
+.cores i.a{background:light-dark(#fff,#0e0e0e)}.cores i.b{background:#ff2b50}.cores i.c{background:light-dark(#8e8e8e,#7a7a7a)}
+.banks{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:3px;margin-top:10px}.banks i{height:22px;border:1.5px solid currentColor}.banks.on i{background:#ff2b50;border-color:#ff2b50}
+.chip p{font-size:13px;margin:6px 0 0;opacity:.85}
+.link{align-self:center;height:8px;background:light-dark(#3a3a3a,#cfcfcf);margin-inline:3px}.link.on{background:#ff2b50}
+.key{display:grid;gap:7px;margin:14px 0 0;padding:0;list-style:none}.key li{display:grid;grid-template-columns:18px minmax(0,1fr);gap:10px;align-items:baseline}
+.key i{width:16px;height:16px;border:1.5px solid var(--ink);transform:translateY(3px)}.key .a{background:var(--bg)}.key .b{background:#ff2b50;border-color:#ff2b50}.key .c{background:#8e8e8e;border-color:#8e8e8e}
+.steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin-bottom:16px}
+button{font:inherit;font-weight:600;min-height:44px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer;padding:4px 10px}button[aria-pressed=true]{background:var(--red);border-color:var(--red);color:light-dark(#fff,#0e0e0e)}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.now{min-height:260px}.now b.t{font-size:clamp(24px,3vw,34px);font-weight:800;font-stretch:112%;display:block;margin-top:14px;line-height:1}
+.bars{display:grid;gap:10px;margin-top:20px}.bars div{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr);gap:4px 16px;align-items:center}
+.bars u{text-decoration:none;display:flex;align-items:center;gap:10px;white-space:nowrap}.bars u i{height:24px;background:var(--ink);flex:none;min-width:2px}.bars .r i{background:var(--red)}.bars small{color:var(--grey);font-size:14px;display:block;line-height:1.35}
+@media(max-width:600px){.steps button{padding:4px 2px;font-size:15px}.bars div{grid-template-columns:minmax(0,1fr)}}
+.stack2{display:flex;height:46px;margin-top:20px;gap:2px}.stack2 i{background:var(--ink)}
+.layers{display:grid;grid-template-columns:repeat(40,minmax(0,1fr));gap:2px;margin-top:20px}.layers i{height:44px;background:var(--ink)}.layers i:nth-child(4n){background:var(--red)}
+.q{display:inline-block;width:14px;height:14px;margin-right:7px;transform:translateY(2px)}
+table{width:100%;border-collapse:collapse;margin-top:20px}th,td{text-align:left;vertical-align:top;padding:9px 14px 9px 0;border-bottom:1px solid var(--mid)}th{border-bottom:2px solid var(--ink);font-weight:700}
+ul.t{margin:16px 0 0;padding:0;list-style:none;max-width:76ch}ul.t li{padding:10px 0;border-top:1px solid var(--mid)}
+figure{margin:20px 0 0}figcaption{color:var(--grey);font-size:15px;margin-top:8px;max-width:70ch}svg{display:block;width:100%;min-width:660px;height:auto}
+code{font:14.5px/1.4 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}footer{padding-bottom:48px;font-size:15px}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,250px));gap:18px 32px}.mini{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px;background:var(--ink);padding:10px}.mini i{aspect-ratio:1;background:light-dark(#3a3a3a,#cfcfcf)}.mini i.b{background:#ff2b50}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:18px 32px;margin-top:20px}.two p{margin-top:6px}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--mid)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;font-weight:700}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
+<header><div>
+<h1>A 35-billion-parameter model on 128 small cores</h1>
+<p>Qwen4-35B-A3B answers at about 76 tokens a second on one Tenstorrent n300 and remembers 245,760 tokens. This page shows how the card works, and how we fitted the model to it. Step through one layer below: every square is a core.</p>
+<nav class="scroll" aria-label="Sections"><a href="#card">The card</a><a href="#core">One core</a><a href="#tiles">Tiles</a><a href="#model">The model</a><a href="#split">Two chips</a><a href="#token">One token</a><a href="#guess">Guessing ahead</a><a href="#speed">Speed</a><a href="#context">Long context</a><a href="#reading">Reading prompts</a><a href="#proof">Checks</a><a href="#sources">Sources</a></nav>
+</div></header>
+<main>
+<div class="stage">
+ <div>
+  <div class="steps" id="steps" role="group" aria-label="Steps of a layer"></div>
+  <div class="board" role="img" aria-label="Two chips with 64 cores each, twelve memory banks each, and one link between them. Highlighted cores change with the chosen step.">
+   <div class="chip"><h3>Chip 0</h3><div class="cores"></div><div class="banks"></div><p>64 cores, 12 memory banks</p></div>
+   <div class="link" id="link"></div>
+   <div class="chip"><h3>Chip 1</h3><div class="cores"></div><div class="banks"></div><p>Same program, its own half</p></div>
+  </div>
+ </div>
+ <div class="now" aria-live="polite"><h2 id="st"></h2><b class="t" id="sm"></b><p id="sp"></p><ul class="key" id="sk"></ul></div>
+</div>
+
+<section id="card"><div class="n">2<small>chips on one card, joined by an Ethernet link</small></div><div>
+<h2>The n300 is two separate computers, not one big GPU</h2>
+<p>Each Wormhole chip has its own cores and its own memory. A core on chip 0 cannot read the memory of chip 1; data has to be sent over the link. Only chip 0 is connected to the PC, so chip 1 is reached through chip 0.</p>
+<div class="two"><div><h3>64 cores a chip for our programs</h3><p>They sit in an 8 × 8 grid. Every core has 1.5 MB of its own fast memory (SRAM).</p></div><div><h3>12.8 GB of slower memory a chip</h3><p>It is spread over 12 banks. In practice we read about 200 GB a second from it.</p></div><div><h3>Two one-way networks a chip</h3><p>They connect all cores and memory banks and run in opposite directions. One core can send the same block to all others in a single transfer.</p></div></div>
+<p><b>The main difference from a GPU: there is no data cache.</b> On a GPU, code asks for an address and the hardware fetches and keeps the data. Here nothing moves unless a program moves it. That is more work, and it is also the opportunity: we decide exactly which number is where, and when.</p>
+</div></section>
+
+<section id="core"><div class="n">5<small>small processors in each core, running three programs</small></div><div>
+<h2>Every core is a small assembly line</h2>
+<p>A core runs a <b>reader</b>, a <b>compute</b> and a <b>writer</b> program side by side. They pass data through short queues in the core's SRAM (circular buffers). If one of them waits, the line stands still, so a good program is one where the next data is always there already.</p>
+<figure><div class="scroll"><svg viewBox="0 0 900 300" role="img" aria-label="Data goes from memory or another core over network 0 to the reader, into a queue, through unpacker, math engines and packer, into a second queue, to the writer and out over network 1.">
+<defs><marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-width="2"><rect x="150" y="20" width="600" height="256" stroke-width="4"/><rect x="170" y="70" width="110" height="60"/><rect x="620" y="70" width="110" height="60"/><rect x="320" y="70" width="70" height="60"/><rect x="510" y="70" width="70" height="60"/><rect x="170" y="190" width="560" height="66"/>
+<path d="M20 100H166M734 100H880" marker-end="url(#h)"/><path d="M225 130V186" marker-end="url(#h)"/><path d="M355 190V134" marker-end="url(#h)"/><path d="M390 100H406M494 100H506" marker-end="url(#h)"/><path d="M545 130V186" marker-end="url(#h)"/><path d="M675 190V134" marker-end="url(#h)"/></g>
+<rect x="410" y="60" width="84" height="80" fill="var(--red)"/>
+<g fill="currentColor" font-family="Archivo,Arial,sans-serif" font-size="14" text-anchor="middle"><text x="450" y="46" font-weight="700">One core</text><text x="225" y="96" font-weight="700">Reader</text><text x="225" y="115">processor 1</text><text x="675" y="96" font-weight="700">Writer</text><text x="675" y="115">processor 5</text><text x="355" y="105">Unpack</text><text x="545" y="105">Pack</text><text x="450" y="166">compute: processors 2, 3, 4</text><text x="76" y="88">network 0</text><text x="76" y="122">from memory</text><text x="76" y="140">or a core</text><text x="820" y="88">network 1</text><text x="820" y="122">to memory</text><text x="820" y="140">or a core</text><text x="450" y="218" font-weight="700">SRAM, 1.5 MB</text><text x="450" y="240">queue in: tiles waiting for the math · queue out: finished tiles</text></g>
+<g fill="light-dark(#fff,#0e0e0e)" font-family="Archivo,Arial,sans-serif" font-size="14" font-weight="700" text-anchor="middle"><text x="452" y="96">Math</text><text x="452" y="114">engines</text></g></svg></div>
+<figcaption>The path of data through a core. The processors only give orders; the math engines do the calculating.</figcaption></figure>
+<div class="two"><div><h3>Matrix engine</h3><p>Multiplies 32 × 32 blocks. It is fast, but it takes in shortened numbers: our fp32 inputs lose their lowest bits on the way in. We measured that loss and correct for it in the recurrent layers.</p></div><div><h3>Vector engine</h3><p>Slower, but it works in full fp32. It does norms, exponentials, sigmoids, and the additions that must not lose bits.</p></div></div>
+</div></section>
+
+<section id="tiles"><div class="n">32²<small>numbers in a tile, the unit of everything</small></div><div>
+<h2>Numbers travel in tiles, and smaller formats travel faster</h2>
+<p>All data is cut into tiles of 32 × 32 numbers. Reading memory is the lower limit for speed, so the size of a tile matters. In the block formats, 16 neighbouring numbers share one exponent.</p>
+<div class="bars" id="fmt"></div>
+<p>The matrix engine can also work in one to four passes over the bits. With the 4-bit experts, one pass shrank our results by 6% and two passes by 2%. We use three (0.3%).</p>
+</div></section>
+
+<section id="model"><div class="n">40<small>layers: 30 recurrent, 10 with attention</small></div><div>
+<h2>What has to be calculated for each token</h2>
+<div class="layers" role="img" aria-label="Forty layers in a row; every fourth is an attention layer." id="lay"></div>
+<p><i class="q" style="background:var(--ink)"></i>recurrent layer <i class="q" style="background:var(--red);margin-left:14px"></i>attention layer. After each of them comes a mixture of experts.</p>
+<ul class="t"><li><b>Recurrent layer (Gated DeltaNet).</b> Keeps a fixed-size memory, a 128 × 128 matrix for each of 32 heads, and updates it with every token. Its cost does not grow with the length of the text.</li>
+<li><b>Attention layer.</b> Keeps a key and a value for every token of the text and looks back at them. This is what fills the memory in long conversations.</li>
+<li><b>Experts.</b> 256 small networks a layer. A router picks 8 for each token, and one shared expert always runs. That is why a 35B model can be fast: most of its weights are not needed for a given token.</li>
+<li><b>Four parallel streams (hyper-connections).</b> The model carries four copies of its 2,048 channels. They are mixed before each half of a layer and updated after it, 80 times a token.</li>
+<li><b>N-gram table.</b> 20 GB of extra word-combination vectors. It stays in the PC's memory; the PC sends one row with each token.</li></ul>
+</div></section>
+
+<section id="split"><div class="n">½<small>of the work on each chip</small></div><div>
+<h2>Both chips run the same programs on different halves</h2>
+<table class="stack"><thead><tr><th>Part</th><th>Per chip</th><th>Why</th></tr></thead><tbody>
+<tr><td>Experts</td><td>128 each</td><td>9.1 GB a chip; they would not fit on one</td></tr>
+<tr><td>Recurrent layers</td><td>16 of 32 heads each</td><td>Heads do not need each other</td></tr>
+<tr><td>Attention and its memory</td><td>8 of 16 heads each</td><td>Doubles the context that fits</td></tr>
+<tr><td>Output table</td><td>Half the vocabulary each</td><td>The PC compares the two best tokens</td></tr>
+<tr><td>Four streams, router, search keys</td><td>In full on both</td><td>Splitting them would need more exchanges than it saves</td></tr></tbody></table>
+<p>After every half layer, each chip has a part of the result. The parts are sent across and added, 80 times a token. We send only the numbers in use, which takes 10 microseconds. Sending full tiles and adding them took 54.</p>
+</div></section>
+
+<section id="token"><div class="n">17.2<small>milliseconds to work out one token on short text, all steps included</small></div><div>
+<h2>Each layer is a few programs that hand over in SRAM</h2>
+<p>The first versions relied mostly on the ready-made operations of Tenstorrent's library. Each of them reads its inputs from the slow memory, spreads them over the cores, calculates and writes back. For one token the math is tiny, so nearly all time went into moving data. We now write our own programs, and each leaves its result in the SRAM of the cores that need it next.</p>
+<div class="bars" id="tok"></div>
+<p>Measured one by one on the card. The time of the experts depends on how many of a token's eight land on the same chip. The PC records the command list of a token once and then only says "again"; its own share is about a millisecond.</p>
+<h3 style="margin-top:28px">What made the difference</h3>
+<ul class="t"><li><b>One sender instead of 64 readers.</b> If all cores fetch the same data, they queue up. One core collects it and sends it to all at once.</li><li><b>Send only the rows in use.</b> A tile has room for 32 tokens. When answering, only one row counts.</li><li><b>Fetch the next weights while calculating.</b> The math then rarely waits for memory.</li><li><b>Merge steps.</b> Mixing the streams and choosing the experts became one program instead of several.</li><li><b>Place readers next to their data.</b> The last step compares the result with a table of all 248,320 possible tokens, 270 MB a chip. Our own program reads it at 180 GB a second: 1.5 ms instead of 4.4.</li></ul>
+</div></section>
+
+<section id="guess"><div class="n">1.4–1.9<small>tokens from each run through the model, instead of 1</small></div><div>
+<h2>The model guesses its next token and checks the guess on the way</h2>
+<p>Qwen4 comes with a small extra layer that guesses one token ahead. The card then reads the newest token and the guess together. This takes far less than twice the time, because most of the work is fetching weights, and both tokens share the fetch.</p>
+<ul class="t"><li><b>Guess right:</b> one run gives two tokens.</li><li><b>Guess wrong:</b> the second result is dropped. The card keeps the memory of the recurrent layers after one token and after both, so there is nothing to undo.</li><li><b>The guess never picks the answer.</b> Every token is chosen from the full model's own result.</li></ul>
+<h3 style="margin-top:28px">Tokens a second by kind of text</h3>
+<div class="bars" id="kin"></div>
+<p>Answers of 300 tokens with the usual sampling. Code and maths are easy to guess; a Korean essay is harder. A run with a guess takes about 22 ms including the next guess, a run without 17 ms.</p>
+</div></section>
+
+<section id="speed"><div class="n">16×<small>faster answers than our first version</small></div><div>
+<h2>From 4.8 to 76 tokens a second</h2>
+<div class="bars" id="spd"></div>
+<p>In long conversations it gets slower. For short answers about a document it is 63 tokens a second at 16,000 tokens and 55 at 245,000. The version before guessing managed 42 and 39 in the same test.</p>
+</div></section>
+
+<section id="context"><div class="n">240K<small>tokens of context (245,760), held on the card</small></div><div>
+<h2>Long text fits because attention looks at the best 2,048 tokens</h2>
+<p>The model itself is built this way. Text is grouped into blocks of four tokens, and each block has a small search key. For every new token the card scores all blocks, keeps the best 512, and attends only to those. So it can find a detail from far back without reading everything again.</p>
+<div class="stack2" id="mem" role="img" aria-label="Memory of one chip by use"></div><div class="bars" id="meml"></div>
+<p>Keys and values are stored in 8 bits, in pages that hold one block of four tokens each, so a chosen block is a single read. The model allows 1 million tokens, but their keys and values do not fit on this card.</p>
+</div></section>
+
+<section id="reading"><div class="n">2.9<small>milliseconds a token to read a prompt at 16,000 tokens; it was 4.9</small></div><div>
+<h2>Prompts are read 23 tokens at a time, now much faster</h2>
+<p>A new document of 10,900 tokens takes 29 seconds before the first word; it was 51. Follow-up questions start in about 0.15 seconds, because the earlier text stays on the card.</p>
+<div id="readmore">
+<p>Three steps for 23 tokens at once now have programs of their own, like the ones for answers. The PC also looks up the next tokens in its tables while the card still works on the current ones. Before, the card waited for that.</p>
+<table class="stack"><thead><tr><th>Step, one layer</th><th>Before</th><th>Now</th></tr></thead><tbody>
+<tr><td>Mix the four streams</td><td>242 µs</td><td>89 µs</td></tr>
+<tr><td>Experts, average of four layers</td><td>960 µs</td><td>540 µs</td></tr>
+<tr><td>Attention: score all blocks</td><td>485 µs</td><td>205 µs</td></tr>
+<tr><td>Attention: choose 512 blocks and use them</td><td>about 1,000 µs</td><td>440 µs</td></tr></tbody></table>
+<h3 style="margin-top:32px">It matters where the results are collected</h3>
+<p>In the mixing step, 64 cores send partial sums to nine cores, which add them up. With all nine at the top, most of that data squeezed through the wires of a single row. We moved them to a diagonal, one or two in each row. No calculation changed.</p>
+<div class="pair"><figure><div class="mini" id="m0" role="img" aria-label="Eight by eight cores; the nine collecting cores fill the top row and the first place below it"></div><figcaption><b>128 µs</b> with the collecting cores in one row</figcaption></figure><figure><div class="mini" id="m1" role="img" aria-label="Eight by eight cores; eight collecting cores on a diagonal, the ninth in the fourth row"></div><figcaption><b>89 µs</b> on a diagonal</figcaption></figure></div>
+</div>
+</div></section>
+
+<section id="proof"><div class="n">96%<small>of the tokens are the same as the original model picks, with and without guessing</small></div><div>
+<h2>How we know it still is the same model</h2>
+<ul class="t"><li><b>Every program against a reference.</b> Each one is compared with a plain calculation in Tenstorrent's chip simulator before it runs on the card.</li>
+<li><b>Whole answers against the original.</b> Given the same text, the original model code in fp32 picks the card's token 462 of 483 times with guessing and 462 of 480 times without. In one case the card's token was not among the original's five best. There the original itself changes its mind when only its rounding changes.</li>
+<li><b>Same input, same bits.</b> We repeated one text and its answer 35 times, 14,035 answer tokens in all. Every round gave identical bits.</li>
+<li><b>New prompt reader against the old one.</b> Over 10,948 positions of real text, both predict the next token equally well: the difference is smaller than its margin of error.</li>
+<li><b>Finding hidden notes.</b> All 182 found, 14 at each of 13 lengths from 4,000 to 245,000 tokens.</li></ul>
+<p><b>A known fault of the network between the cores:</b> it can lock up for good if a core sends to all others while its previous send is still on the way (<a href="https://github.com/tenstorrent/tt-isa-documentation/blob/main/WormholeB0/NoC/MemoryMap.md">Tenstorrent's description</a>). That froze our card once in about 60,000 reading passes. Now every send waits until the one before has arrived. When we provoked the fault on purpose, the old way froze after 345,000 sends, while the new way managed 22 million without a freeze.</p>
+<p><b>A known fault of the matrix engine:</b> in rare cases it misses a sum by a power of two (<a href="https://github.com/tenstorrent/tt-metal/issues/38306">Tenstorrent issue 38306</a>). We counted 13 such results in 50 million at the most precise setting and none at the one below, which the new programs use. That makes it rarer, not impossible.</p>
+<p><b>A weakness we found:</b> Korean answers sometimes contain foreign fragments inside words, about one in 120 tokens with the usual sampling. The version before guessing did the same. The original model code with the same 4-bit experts also rates those fragments as likely, so the cause is the model or the 4-bit compression, not the guessing.</p>
+<p><b>What this does not show:</b> the original model code used the same 4-bit experts, so the loss from compressing them is not measured here. The long test text is a simple building log, so harder long documents are untested. At a few sensitive points, tiny rounding differences change the chosen word. The server handles one request at a time.</p>
+</div></section>
+</main>
+<footer id="sources"><h2 style="border-top:6px solid var(--ink);padding-top:18px">Sources</h2>
+<p>Speeds, memory sizes and accuracy were measured on our own card on 23 December 2026; older speeds on 15 and 22 December. The shares of the memory chart are calculated from the sizes of the data. How the hardware works follows Tenstorrent's documentation: <a href="https://github.com/tenstorrent/tt-metal/blob/main/METALIUM_GUIDE.md">Metalium guide</a>, <a href="https://docs.tenstorrent.com/tt-metal/latest/tt-metalium/tt_metal/advanced_topics/memory_for_kernel_developers.html">memory for kernel developers</a>, <a href="https://docs.tenstorrent.com/tt-metal/latest/tt-metalium/tt_metal/advanced_topics/compute_engines_and_dataflow_within_tensix.html">compute engines and data flow</a>, <a href="https://docs.tenstorrent.com/tt-metal/latest/tt-metalium/tt_metal/advanced_topics/tiles.html">tiles</a> and <a href="https://github.com/tenstorrent/tt-metal/blob/main/tech_reports/data_formats/data_formats.md">data formats</a>.</p>
+<p>The port builds on <a href="https://github.com/SunandBean/tt-qwen4-35b-a3b-p100a">tt-qwen4-35b-a3b-p100a</a> (Apache 2.0), made for a larger single-chip Tenstorrent card. The chip drawings are schematic: they show which core does what, not where the parts sit on the silicon.</p></footer>
+<script>{
+const $=i=>document.getElementById(i),all=()=>true,r=(a,b)=>n=>n>=a&&n<=b;
+const S=[
+{b:'Mix',t:'Mix the four streams',m:'44–59 µs',mem:1,p:'The four copies of the 2,048 channels are blended into one input x. The last core works out the norms and sends them to all cores at once. Before the experts, the same program also picks them.',k:[['c','Each core makes 32 of the 2,048 channels',all],['b','Core 63 collects and sends to all',n=>n==63]]},
+{b:'Recur',t:'Recurrent layer',m:'30 of 40 layers',mem:1,p:'48 cores turn x into the inputs of the heads, while 16 cores each keep the memory of one head and update it. Then all 64 cores calculate the output together.',k:[['b','16 heads, one a core, with their memory',r(0,15)],['a','Inputs for the heads, up to four portions a core',r(16,63)]]},
+{b:'Attend',t:'Attention layer',m:'10 of 40 layers',mem:1,p:'Queries, key and value are prepared on a few cores. Core 63 picks the best 512 blocks. Then every core compares the query with 32 of the chosen tokens, and the partial sums are added.',k:[['b','Queries, key, value, search query, search key',r(0,4)],['a','Input projection, then 32 tokens a core',r(5,62)],['c','Also chooses the blocks',n=>n==63]]},
+{b:'Experts',t:'The chosen experts',m:'49–112 µs',mem:1,p:'Only the weights of the chosen experts are read. Each expert is cut into 16 columns, dealt out to the cores like cards. The picture shows a token with three experts on this chip and the shared one.',k:[['a','Three chosen experts, 16 columns each',r(0,47)],['c','The shared expert',r(48,62)],['b','Its last column, and sends the results to all',n=>n==63]]},
+{b:'Swap',t:'Exchange the halves',m:'10 µs',link:1,p:'Each chip now has a part of the result. The parts cross the link and are added in the next mixing step. This happens after every half layer, 80 times a token.',k:[['b','The link, in use now',n=>false]]}];
+const paint=i=>{const s=S[i];document.querySelectorAll('.cores').forEach(g=>[...g.children].forEach((e,n)=>{e.className='';for(const [c,,f] of s.k)if(f(n))e.className=c}));document.querySelectorAll('.banks').forEach(b=>b.classList.toggle('on',!!s.mem));$('link').classList.toggle('on',!!s.link);
+[...$('steps').children].forEach((b,j)=>b.setAttribute('aria-pressed',j==i));$('st').textContent=s.t;$('sm').textContent=s.m;$('sp').textContent=s.p;$('sk').innerHTML=s.k.map(([c,l])=>`<li><i class="${c}"></i><span>${l}</span></li>`).join('')+(s.mem?'<li><i class="b"></i><span>Memory banks: weights are being read</span></li>':'')};
+document.querySelectorAll('.cores').forEach(g=>g.innerHTML='<i></i>'.repeat(64));document.querySelectorAll('.banks').forEach(g=>g.innerHTML='<i></i>'.repeat(12));
+$('steps').innerHTML=S.map((s,i)=>`<button type="button" id="s${i}">${s.b}</button>`).join('');S.forEach((s,i)=>$('s'+i).addEventListener('click',()=>paint(i)));paint(1);
+[[0,1,2,3,4,5,6,7,8],[7,14,21,28,35,42,49,56,24]].forEach((p,k)=>$('m'+k).innerHTML=[...Array(64)].map((_,n)=>`<i${p.includes(n)?' class="b"':''}></i>`).join(''));
+$('lay').innerHTML='<i></i>'.repeat(40);
+const bars=(id,rows,max,w=68)=>$(id).innerHTML=rows.map(([n,d,v,l,red])=>`<div><span>${n}<small>${d}</small></span><u class="${red?'r':''}"><i style="width:${v/max*w}%"></i>${l}</u></div>`).join('');
+bars('fmt',[['fp32','32 bits: running sums, state',4096,'4,096 bytes'],['bf16','16 bits: values between programs',2048,'2,048 bytes'],['BFP8','about 8 bits: large tables, keys and values',1088,'1,088 bytes'],['BFP4','about 4 bits: the experts',576,'576 bytes',1]],4096);
+bars('tok',[['Mix the streams','before the recurrent or attention half',44,'44 µs'],['Mix and pick the experts','before the experts half',59,'59 µs'],['Experts, 2 + the shared one','few of the eight on this chip',49,'49 µs'],['Experts, 8 + the shared one','all eight on this chip',112,'112 µs',1],['Exchange the halves','80 times a token',10,'10 µs']],112);
+bars('spd',[['First version','15 Dec · 2,048 tokens of context',4.8,'4.7–4.9'],['Own programs, 16K','22 Dec · experts only where needed',15.4,'15.4'],['Layers on both chips, 128K','22 Dec',18.7,'18.7'],['8-bit memory, 240K','23 Dec · merged mixing step',22.4,'22.4'],['Every layer in own programs','23 Dec · 240K',48,'48'],['Own output table','23 Dec · still one token a run',58.2,'58.2'],['Guessing one token ahead','23 Dec · mixed texts',75.7,'75.7 tokens/s',1]],75.7);
+bars('kin',[['Maths','',87.6,'87.6'],['Code','',86.8,'86.8'],['Korean advice','',76.3,'76.3'],['Explanation','',74.1,'74.1'],['Story','',71.1,'71.1'],['Korean essay','',63.8,'63.8'],['Without guessing','any kind of text',58.2,'58.2',1]],87.6);
+const M=[['Experts','40 layers × 128, 4 bits',9.06,1],['Keys and values','245,760 tokens × 10 layers, 8 bits',1.34],['Search keys','one for four tokens',.16],['Guessing layer','its 256 experts and its own small memory',.26],['Everything else','dense weights, output table, states, buffers',1.96],['Free','',.07]];
+$('mem').innerHTML=M.map(([n,,v,x],i)=>`<i style="flex:${v};background:${x?'var(--red)':['','var(--ink)','var(--grey)','color-mix(in srgb,var(--red) 45%,var(--bg))','var(--mid)','var(--soft)'][i]}"></i>`).join('');
+$('meml').innerHTML=M.map(([n,d,v,x],i)=>`<div><span>${n}<small>${d}</small></span><u><i style="width:24px;background:${x?'var(--red)':['','var(--ink)','var(--grey)','color-mix(in srgb,var(--red) 45%,var(--bg))','var(--mid)','var(--soft)'][i]}"></i>${v.toFixed(v<1?2:1)} GB a chip</u></div>`).join('');
+}</script></body></html>
