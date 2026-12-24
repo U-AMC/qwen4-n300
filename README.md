@@ -61,3 +61,5 @@ The numbers above were measured on the card on 2026-12-22 and 23. On 2026-12-24 
 
 ## Licence and origin
 Apache-2.0. The model code is a rework of [tt-qwen4-35b-a3b-p100a](https://github.com/SunandBean/tt-qwen4-35b-a3b-p100a) (one Blackhole card, commit 1e1e122) for the two Wormhole chips of the n300; see `NOTICE` and `THIRD-PARTY.md`. No weights are included.
+
+Thanks to @changh95 for providing n300 card for development. 
